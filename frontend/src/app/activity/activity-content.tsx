@@ -12,6 +12,36 @@ import { getApiBaseUrl } from "@/lib/api/_shared";
 import { useAsyncPageData } from "@/hooks/useAsyncPageData";
 import { logger } from "@/lib/logger";
 
+async function fetchAllEvents(
+  publicKey: string,
+  tab: string,
+  apiBaseUrl: string,
+): Promise<BackendStreamEvent[]> {
+  const all: BackendStreamEvent[] = [];
+  let page = 1;
+  const limit = 100;
+
+  while (true) {
+    const typeFilter = tab === "PAUSED" ? "PAUSED,RESUMED" : tab;
+    const typeQuery = tab === "ALL" ? "" : `&type=${encodeURIComponent(typeFilter)}`;
+    const url =
+      `${apiBaseUrl}/v1/events?address=${encodeURIComponent(publicKey)}` +
+      `&page=${page}&limit=${limit}${typeQuery}`;
+
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`Export fetch failed (${res.status})`);
+    const data = await res.json();
+    const batch: BackendStreamEvent[] = Array.isArray(data?.events) ? data.events : [];
+    all.push(...batch);
+
+    const hasMore = typeof data?.hasMore === "boolean" ? data.hasMore : batch.length === limit;
+    if (!hasMore) break;
+    page++;
+  }
+
+  return all;
+}
+
 const PAGE_SIZE = 10;
 const API_BASE_URL = getApiBaseUrl();
 
@@ -32,6 +62,7 @@ export default function ActivityContent() {
   const [error, setError] = useState<string | null>(null);
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(true);
+  const [exporting, setExporting] = useState(false);
 
   const fetchActivity = useCallback(
     async (pageNum: number, tab: string, append: boolean = false, signal?: AbortSignal) => {
@@ -100,16 +131,25 @@ export default function ActivityContent() {
     error,
   });
 
-  const handleExportCSV = () => {
-    const csvData = events.map(event => ({
-        'Stream ID': event.streamId,
-        'Event Type': event.eventType,
-        'Amount': event.amount ? formatAmount(BigInt(event.amount), 7) : '0',
-        'Timestamp': new Date(event.timestamp * 1000).toLocaleString(),
-        'Transaction Hash': event.transactionHash,
-        'Ledger': event.ledgerSequence,
-    }));
-    downloadCSV(csvData, `flowfi-activity-${Date.now()}.csv`);
+  const handleExportCSV = async () => {
+    if (!session?.publicKey) return;
+    setExporting(true);
+    try {
+      const all = await fetchAllEvents(session.publicKey, activeTab, API_BASE_URL);
+      const csvData = all.map((event) => ({
+        "Stream ID": event.streamId,
+        "Event Type": event.eventType,
+        "Amount": event.amount ? formatAmount(BigInt(event.amount), 7) : "0",
+        "Timestamp": new Date(event.timestamp * 1000).toLocaleString(),
+        "Transaction Hash": event.transactionHash,
+        "Ledger": event.ledgerSequence,
+      }));
+      downloadCSV(csvData, `flowfi-activity-${new Date().toISOString().slice(0, 10)}.csv`);
+    } catch (err) {
+      logger.error("Export failed:", err);
+    } finally {
+      setExporting(false);
+    }
   };
 
   if (!view.isEnabled) {
@@ -136,11 +176,15 @@ export default function ActivityContent() {
           variant="secondary"
           size="sm"
           onClick={handleExportCSV}
-          disabled={events.length === 0}
+          disabled={events.length === 0 || exporting}
           className="sm:w-auto w-full"
         >
-          <Download className="h-4 w-4 mr-2" />
-          Export CSV
+          {exporting ? (
+            <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+          ) : (
+            <Download className="h-4 w-4 mr-2" />
+          )}
+          {exporting ? "Exporting…" : "Export CSV"}
         </Button>
       </header>
 
