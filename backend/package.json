@@ -46,7 +46,7 @@
     "@stellar/stellar-sdk": "^17.0.1",
     "cors": "^2.8.6",
     "dataloader": "^2.2.3",
-    "dotenv": "^17.4.2",
+    "dotenv": "^18.0.10",
     "express": "^5.2.1",
     "express-rate-limit": "^8.5.2",
     "graphql": "^16.14.2",
