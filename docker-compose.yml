@@ -28,7 +28,7 @@ services:
   # client connections without exhausting Postgres' own connection limit. The
   # backend connects through this service (see DATABASE_URL below).
   pgbouncer:
-    image: edoburu/pgbouncer:v1.24.1-p1
+    image: edoburu/pgbouncer:v1.26.1-p1
     container_name: flowfi-pgbouncer
     environment:
       DB_HOST: postgres
